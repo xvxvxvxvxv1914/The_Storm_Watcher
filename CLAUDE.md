@@ -151,6 +151,22 @@ npm run smoke          # срещу production; SMOKE_URL сочи другад�
 `check:vercel` вали и на `_comment`, и на catch-all без изключението; smoke тестът
 беше пуснат срещу локален сървър, който имитира точно онзи отговор.
 
+### Лимитът от 12 функции на Hobby (платено 2026-11-29)
+
+Vercel Hobby пуска най-много 12 Serverless Functions на деплой. `middleware.ts` е
+на Edge и не се брои, а всеки билд предупреждава `middleware.ts uses the
+deprecated "edge" runtime` и съветва `export const config = { runtime: 'nodejs' }`.
+**Не следвай този съвет тук.** С този ред preview-ът на клона
+`fix/node-24-pin-middleware-nodejs` стигна до „Build Completed“, а после деплоят
+падна на `patchBuild` с `exceeded_serverless_functions_per_deployment` („No more
+than 12 Serverless Functions can be added to a Deployment on the Hobby plan“).
+Причината я няма в края на build лога — вижда се само в `errorMessage` на деплоя
+(`get_deployment`). След като редът беше махнат, същият клон се деплойна (READY),
+така че единствената разлика между двата деплоя е този ред. Предупреждението си
+остава; то е само предупреждение и Edge middleware-ът работи. Пътят да го махнеш е
+да освободиш слот(ове) в `api/` или да минеш на Pro — колко слота иска
+middleware-ът на Node, не е измерено.
+
 ### Driving the device from the terminal
 
 Synthetic swipes and taps are unreliable on One UI — they open the app drawer,

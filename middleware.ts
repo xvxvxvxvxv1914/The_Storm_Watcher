@@ -36,6 +36,11 @@ const REMOVED_ROUTES = new Map<string, string>([
 ]);
 
 export const config = {
+  // No `runtime` on purpose: this stays on the Edge. The build warns that the Edge
+  // runtime is deprecated and suggests `runtime: 'nodejs'`, but with that line the
+  // preview built and then failed at patchBuild with
+  // exceeded_serverless_functions_per_deployment (the Hobby plan allows 12). Revisit
+  // when a function slot is free or the plan changes.
   // Page routes only — skip API, static assets, the DONKI proxy and any file with
   // an extension (sitemap.xml, robots.txt, *.js, images, …).
   matcher: ['/((?!api|assets|donki|.*\\.).*)'],
