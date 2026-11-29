@@ -11,7 +11,7 @@ Object.assign(import.meta.env, { VITE_PAYMENTS_ENABLED: 'true' });
  * process was started with `--localstorage-file`. That binding **shadows the one
  * happy-dom provides**, so `localStorage.clear()` throws
  * "Cannot read properties of undefined" on a modern Node while passing on the
- * Node 20 that CI uses — the suite silently depended on the runtime version.
+ * Node 20 CI ran on at the time — the suite silently depended on the runtime version.
  * Measured on Node 26.7: `typeof localStorage === 'undefined'` in the test
  * environment, while happy-dom's own `window.localStorage` is a real object.
  *

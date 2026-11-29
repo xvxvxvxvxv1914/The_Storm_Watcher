@@ -25,10 +25,16 @@ The bundled Playwright browser is a large download and can fail to install on
 this machine; `PW_CHANNEL=chrome` runs the suite against Google Chrome instead.
 CI leaves it unset and uses the pinned browser.
 
-**Node version.** `.nvmrc` says 20 and both workflows read it via
-`node-version-file`, so the runner and a working copy cannot drift; `engines`
-allows `>=20 <27`. This started as a real failure: the suite passed on CI's Node
-20 and failed 7 tests on Node 26, because **Node 22+ defines its own
+**Node version.** One major everywhere: **24**. `.nvmrc` says 24 and both
+workflows read it via `node-version-file`, so the runner and a working copy
+cannot drift; `engines` is `24.x`, the same value as Vercel's Project Settings.
+The old range `>=20 <27` was the trap: on Vercel `engines` **overrides** the
+Project Settings and resolves to the *highest* major in range, so builds ran on
+Node 26 (build logs of 2026-11-01 and 2026-11-18, with a warning each time)
+while the dashboard said 24 and CI sat on 20 — three versions, none chosen. A
+contributor on another major gets an `EBADENGINE` warning, not an error. The
+`.nvmrc` pin started as a real failure: the suite passed on CI's Node 20 and
+failed 7 tests on Node 26, because **Node 22+ defines its own
 `localStorage` global — `undefined` unless the process gets
 `--localstorage-file` — and it shadows the one happy-dom provides.** So
 `localStorage.clear()` threw in `StormWatchBanner.test.tsx` while
