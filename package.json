@@ -2,7 +2,7 @@
   "name": "storm-watcher",
   "private": true,
   "engines": {
-    "node": ">=20 <27"
+    "node": "24.x"
   },
   "version": "1.0.0",
   "type": "module",
