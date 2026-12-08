@@ -13,7 +13,7 @@ vi.mock('stripe', () => ({
   }),
 }));
 
-vi.mock('../lib/resend.js', () => ({ sendEmail: mockSendEmail }));
+vi.mock('../lib/_resend.js', () => ({ sendEmail: mockSendEmail }));
 
 import handler from './webhook-health';
 

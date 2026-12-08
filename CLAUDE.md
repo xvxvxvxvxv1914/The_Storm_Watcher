@@ -25,10 +25,10 @@ The bundled Playwright browser is a large download and can fail to install on
 this machine; `PW_CHANNEL=chrome` runs the suite against Google Chrome instead.
 CI leaves it unset and uses the pinned browser.
 
-**Node version.** `.nvmrc` says 20 and both workflows read it via
-`node-version-file`, so the runner and a working copy cannot drift; `engines`
-allows `>=20 <27`. This started as a real failure: the suite passed on CI's Node
-20 and failed 7 tests on Node 26, because **Node 22+ defines its own
+**Node version.** Use Node 24. Both GitHub workflows read `.nvmrc`,
+and `package.json` pins `engines.node` to `24.x` for Vercel. The previous range
+let Vercel select Node 26 while CI used Node 20. The suite once passed on Node 20
+and failed on Node 26 because **Node 22+ defines its own
 `localStorage` global — `undefined` unless the process gets
 `--localstorage-file` — and it shadows the one happy-dom provides.** So
 `localStorage.clear()` threw in `StormWatchBanner.test.tsx` while
@@ -820,10 +820,9 @@ SUCCESSFUL`, „Submitted and indexed". Sitemap: Valid, 395 URL-а, 0 грешк
   (87-знаков base64url до `applicationServerKey` и `pushManager`). TODO списъкът
   долу я водеше като чакаща; вече не е. `push_subscriptions` е 0 реда — никой не
   се е абонирал, при 6 профила общо.
-- **Vercel билдва на Node 24, CI тества на Node 20.** Позволено от `engines`
-  (`>=20 <27`) и суитът е проверен на 20 и 26, тоест 24 е в скоба. Но бележката
-  „runner и работно копие не могат да се разминат" не покрива трета среда.
-  Открито, защото локалните чънк хешове **не съвпадат** с production.
+- **Историческо разминаване на Node версиите.** Широкият диапазон в
+  `engines` допускаше Vercel и CI да използват различни версии на Node.
+  Решено с `24.x` в `package.json` и `24` в `.nvmrc`.
 - **`/blog` в GSC е `ACCESS_FORBIDDEN`, но записът е отпреди поправката** —
   `last_crawled: 2026-08-09`, седмица по-рано. Живата заявка връща 200. Чака
   преобхождане; ръчният „Request indexing" ускорява.
@@ -1130,7 +1129,7 @@ Invoke-WebRequest -Headers $h -UseBasicParsing -Uri ("https://srzfoxlmhxyulrgkch
   **Блокер, намерен 2026-08-09: `RESEND_API_KEY` липсва в Supabase secrets.**
   Функцията го чете и без него връща 500 „RESEND_API_KEY not configured" —
   тоест cron-ът щеше да гърми всеки понеделник, тихо. Ключът съществува, но е
-  **във Vercel** (`api/lib/resend.ts` го ползва за Stripe писмата), а Supabase е
+  **във Vercel** (`api/lib/_resend.ts` го ползва за Stripe писмата), а Supabase е
   отделно хранилище. Стъпка 1 е да се копира там:
   `supabase secrets set RESEND_API_KEY=<от Vercel> --project-ref srzfoxlmhxyulrgkchjr`.
   Останалото е автоматизирано: `pg_cron` и `pg_net` вече са включени, а

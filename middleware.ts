@@ -1,6 +1,6 @@
 import { next } from '@vercel/functions';
 
-// Vercel Routing Middleware (runs on the Edge, on Vercel only — not in `vite dev`).
+// Vercel Routing Middleware runs on Node.js in deployed environments.
 //
 // Three URL-hygiene jobs, all ending in a single-hop 301 to the canonical URL:
 //
@@ -36,6 +36,7 @@ const REMOVED_ROUTES = new Map<string, string>([
 ]);
 
 export const config = {
+  runtime: 'nodejs',
   // Page routes only — skip API, static assets, the DONKI proxy and any file with
   // an extension (sitemap.xml, robots.txt, *.js, images, …).
   matcher: ['/((?!api|assets|donki|.*\\.).*)'],

@@ -36,8 +36,8 @@ vi.mock('@supabase/supabase-js', () => ({
   })),
 }));
 
-vi.mock('../lib/resend', () => ({ sendEmail: vi.fn().mockResolvedValue(undefined) }));
-vi.mock('../emails/templates', () => ({
+vi.mock('../lib/_resend', () => ({ sendEmail: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('../emails/_templates', () => ({
   proActivatedEmail: vi.fn(() => '<html>pro</html>'),
   paymentFailedEmail: vi.fn(() => '<html>failed</html>'),
   subscriptionCancelledEmail: vi.fn(() => '<html>cancelled</html>'),
@@ -241,7 +241,7 @@ describe('Stripe webhook handler', () => {
 
   describe('customer.subscription.trial_will_end', () => {
     it('sends trial ending email with correct days remaining', async () => {
-      const { sendEmail } = await import('../lib/resend');
+      const { sendEmail } = await import('../lib/_resend');
       const trialEnd = Math.floor((Date.now() + 3 * 86_400_000) / 1000); // 3 days from now
       const sub = {
         id: 'sub_trial',
@@ -264,7 +264,7 @@ describe('Stripe webhook handler', () => {
     });
 
     it('skips email when userId is missing from metadata', async () => {
-      const { sendEmail } = await import('../lib/resend');
+      const { sendEmail } = await import('../lib/_resend');
       const sub = { id: 'sub_no_meta', trial_end: null, metadata: {} };
       const event = makeEvent('customer.subscription.trial_will_end', sub);
       mockConstructEvent.mockReturnValue(event);
@@ -277,7 +277,7 @@ describe('Stripe webhook handler', () => {
     });
 
     it('skips email when user has no email address', async () => {
-      const { sendEmail } = await import('../lib/resend');
+      const { sendEmail } = await import('../lib/_resend');
       const sub = { id: 'sub_no_email', trial_end: null, metadata: { supabase_user_id: 'user-noemail' } };
       const event = makeEvent('customer.subscription.trial_will_end', sub);
       mockConstructEvent.mockReturnValue(event);

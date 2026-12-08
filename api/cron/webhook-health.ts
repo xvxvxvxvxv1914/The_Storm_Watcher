@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import Stripe from 'stripe';
-import { sendEmail } from '../lib/resend.js';
+import { sendEmail } from '../lib/_resend.js';
 
 // Daily health-check for Stripe webhook delivery. On 2026-05-29 the webhook
 // silently 500'd for days (ESM import crash + apex→www redirect) and no
