@@ -8,7 +8,8 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Playwright 1.59 supports Ubuntu 24.04. Keep the runner compatible with the lockfile.
+    runs-on: ubuntu-24.04
 
     steps:
       # v5 across the board: the v4 line targets Node 20, which the runners now
