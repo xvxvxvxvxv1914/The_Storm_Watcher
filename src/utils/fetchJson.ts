@@ -43,11 +43,12 @@ export const fetchJson = async <T,>(
   retries = 0,
   headers?: Record<string, string>,
 ): Promise<T> => {
-  const attempt = async (): Promise<T> => {
+  const attempt = async (retry: boolean): Promise<T> => {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-      const res = await fetch(url, { signal: ctrl.signal, headers });
+      // A retry after a truncated or failed response must make a fresh request.
+      const res = await fetch(url, { signal: ctrl.signal, headers, cache: retry ? 'reload' : undefined });
       if (!res.ok) throw new Error(`HTTP ${res.status} from ${url}`);
       const text = await res.text();
       if (!text.trim()) throw new Error(`Empty body from ${url}`);
@@ -81,7 +82,7 @@ export const fetchJson = async <T,>(
   let lastErr: unknown;
   for (let i = 0; i <= retries; i++) {
     try {
-      return await attempt();
+      return await attempt(i > 0);
     } catch (err) {
       lastErr = err;
       if (i < retries) await new Promise(r => setTimeout(r, 1500));

@@ -56,9 +56,8 @@ function notify() {
 async function poll() {
   if (document.visibilityState === 'hidden') return;
   const rows = await getKpForecast();
-  // getKpForecast swallows its own errors and returns [] — and its TTL cache
-  // does not exclude empties, so a single NOAA outage would otherwise blank a
-  // live warning for 15 minutes. No rows is no news: keep what we last knew.
+  // During an outage the forecast may have no cached rows. Keep the last
+  // outlook until NOAA sends a usable forecast.
   if (rows.length === 0) return;
 
   const next = peakOutlook(rows);

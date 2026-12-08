@@ -5,6 +5,16 @@ import { fetchJson } from '../utils/fetchJson';
 
 const TTL_TLE    = 6 * 60 * 60 * 1000;  // 6 h — orbital elements change slowly
 const TTL_PASSES = 60 * 60 * 1000;       // 1 h
+const DAY_MS = 24 * 60 * 60 * 1000;
+const UNIX_EPOCH_JULIAN_DAY = 2_440_587.5;
+const MAX_TLE_AGE_DAYS = 3;
+const ISS_POSITION_URL = 'https://api.wheretheiss.at/v1/satellites/25544';
+const TLE_PROVIDERS = [
+  `${ISS_POSITION_URL}/tles`,
+  'https://tle.ivanstanojevic.me/api/tle/25544',
+];
+
+type Tle = { line1: string; line2: string };
 
 export interface IssPosition {
   latitude: number;
@@ -24,7 +34,7 @@ export interface IssPass {
 
 export const getIssPosition = async (): Promise<IssPosition> => {
   try {
-    const data = await fetchJson<{ latitude: number; longitude: number; altitude: number; velocity: number; visibility: string }>('https://api.wheretheiss.at/v1/satellites/25544');
+    const data = await fetchJson<IssPosition>(ISS_POSITION_URL);
     return {
       latitude: data.latitude,
       longitude: data.longitude,
@@ -38,15 +48,51 @@ export const getIssPosition = async (): Promise<IssPosition> => {
   }
 };
 
-const getTle = (): Promise<{ line1: string; line2: string }> =>
+// In the TLE checksum each digit counts as itself, each minus sign counts as 1,
+// and all other characters count as 0.
+function isValidTleLine(line: unknown, prefix: string): line is string {
+  if (typeof line !== 'string' || line.length !== 69 || !line.startsWith(prefix) || !/\d$/.test(line)) return false;
+  const checksum = (line.slice(0, -1).match(/[\d-]/g) ?? [])
+    .reduce((sum, char) => sum + (char === '-' ? 1 : Number(char)), 0);
+  return checksum % 10 === Number(line.at(-1));
+}
+
+async function fetchIssTle(url: string): Promise<Tle> {
+  const data = await fetchJson<Partial<Tle> | null>(url, 6000);
+  const line1 = data?.line1;
+  const line2 = data?.line2;
+  if (!isValidTleLine(line1, '1 25544') || !isValidTleLine(line2, '2 25544 ')) {
+    throw new Error(`Invalid ISS orbital elements from ${url}`);
+  }
+
+  const satrec = satellite.twoline2satrec(line1, line2);
+  const now = new Date();
+  const ageDays = UNIX_EPOCH_JULIAN_DAY + now.getTime() / DAY_MS - satrec.jdsatepoch;
+  // Allow for both caches so even the last forecast made from this TLE uses
+  // elements within the age limit.
+  const cacheDays = (TTL_TLE + TTL_PASSES) / DAY_MS;
+  if (!(ageDays >= -1 && ageDays + cacheDays <= MAX_TLE_AGE_DAYS)) {
+    throw new Error(`ISS orbital elements outside the freshness window from ${url}`);
+  }
+
+  const { position } = satellite.propagate(satrec, now);
+  if (typeof position !== 'object' || ![position.x, position.y, position.z].every(Number.isFinite)) {
+    throw new Error(`Unusable ISS orbital elements from ${url}`);
+  }
+  return { line1, line2 };
+}
+
+const getTle = (): Promise<Tle> =>
   cached('iss-tle', TTL_TLE, async () => {
-    try {
-      const data = await fetchJson<{ line1: string; line2: string; [k: string]: string }>('https://tle.ivanstanojevic.me/api/tle/25544');
-      return { line1: data.line1, line2: data.line2 };
-    } catch (error) {
-      logWarning('Error fetching ISS TLE:', error);
-      return { line1: '', line2: '' };
+    const errors: unknown[] = [];
+    for (const url of TLE_PROVIDERS) {
+      try {
+        return await fetchIssTle(url);
+      } catch (error) {
+        errors.push(error);
+      }
     }
+    throw new AggregateError(errors, 'ISS orbital elements unavailable from all providers');
   });
 
 const toDeg = (rad: number) => (rad * 180) / Math.PI;
@@ -55,13 +101,11 @@ export const getIssPasses = (lat: number, lon: number, altMeters = 0): Promise<I
   cached(`iss-passes-${lat.toFixed(1)}-${lon.toFixed(1)}`, TTL_PASSES, async () => {
   try {
     const { line1, line2 } = await getTle();
-    if (!line1 || !line2) return [];
-
     const satrec = satellite.twoline2satrec(line1, line2);
 
     const passes: IssPass[] = [];
     const now = new Date();
-    const end = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000); // next 7 days
+    const end = new Date(now.getTime() + 7 * DAY_MS);
     const obsGd = {
       longitude: satellite.degreesToRadians(lon),
       latitude: satellite.degreesToRadians(lat),
@@ -119,6 +163,6 @@ export const getIssPasses = (lat: number, lon: number, altMeters = 0): Promise<I
     return passes;
   } catch (error) {
     logWarning('Error fetching ISS passes:', error);
-    return [];
+    throw error;
   }
 });

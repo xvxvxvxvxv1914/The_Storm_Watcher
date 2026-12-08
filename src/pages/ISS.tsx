@@ -42,9 +42,10 @@ const ISS = () => {
   const globeContainerRef = useRef<HTMLDivElement>(null);
   const [globeWidth, setGlobeWidth] = useState(780);
   const [position, setPosition] = useState<IssPosition | null>(null);
-  const [passes, setPasses] = useState<IssPass[]>([]);
+  const [passes, setPasses] = useState<IssPass[] | null>(null);
   const [loadingPos, setLoadingPos] = useState(true);
   const [loadingPasses, setLoadingPasses] = useState(true);
+  const [passRefresh, setPassRefresh] = useState(0);
   const [posError, setPosError] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [locationName, setLocationName] = useState('');
@@ -95,21 +96,13 @@ const ISS = () => {
 
   const defaultLocationLabel = t('uv.defaultLocation') || 'Sofia, Bulgaria (default)';
 
-  // Pass predictions + reverse geocode — run once on mount only.
+  // Resolve the observer's location for the globe and pass predictions.
   useEffect(() => {
     let mounted = true;
 
     const load = async (lat: number, lon: number) => {
       if (!mounted) return;
       setUserCoords({ lat, lon });
-      try {
-        const p = await getIssPasses(lat, lon);
-        if (mounted) setPasses(p);
-      } catch {
-        // silent
-      } finally {
-        if (mounted) setLoadingPasses(false);
-      }
       const geoName = await reverseGeocode(lat, lon);
       if (mounted) setLocationName(geoName);
     };
@@ -135,6 +128,17 @@ const ISS = () => {
 
     return () => { mounted = false; };
   }, [settings.preferredLat, settings.preferredLon, settings.preferredLocationName, defaultLocationLabel]);
+
+  useEffect(() => {
+    if (!userCoords) return;
+    let mounted = true;
+    setLoadingPasses(true);
+    getIssPasses(userCoords.lat, userCoords.lon)
+      .then(result => { if (mounted) setPasses(result); })
+      .catch(() => { if (mounted) setPasses(null); })
+      .finally(() => { if (mounted) setLoadingPasses(false); });
+    return () => { mounted = false; };
+  }, [userCoords, passRefresh]);
 
   const getElevationColor = (el: number) => {
     if (el >= 60) return '#10b981';
@@ -258,6 +262,17 @@ const ISS = () => {
           {loadingPasses ? (
             <div className="flex justify-center py-8">
               <div className="w-10 h-10 border-4 border-[#f97316]/20 border-t-[#f97316] rounded-full animate-spin" />
+            </div>
+          ) : passes === null ? (
+            <div className="text-center py-10" role="status">
+              <p className="text-[#94a3b8] text-sm font-semibold">{t('error.loadFailed')}</p>
+              <button
+                type="button"
+                className="mt-3 text-xs px-4 py-1.5 rounded-full border border-[#f97316]/40 text-[#f97316] hover:bg-[#f97316]/10 transition-colors"
+                onClick={() => setPassRefresh(attempt => attempt + 1)}
+              >
+                {t('error.retry')}
+              </button>
             </div>
           ) : passes.length === 0 ? (
             <div className="text-center py-10">

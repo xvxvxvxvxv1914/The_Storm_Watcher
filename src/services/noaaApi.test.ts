@@ -200,21 +200,54 @@ describe('NOAA cache + single-flight', () => {
   it('kp forecast keeps predicted AND estimated rows, dropping only finalised ones', async () => {
     mockFetch.mockResolvedValue(
       okJson([
-        { time_tag: 'a', kp: 2, observed: 'observed' },
-        { time_tag: 'b', kp: 3, observed: 'estimated' },
-        { time_tag: 'c', kp: 4, observed: 'predicted' },
-        { time_tag: 'd', kp: 5, observed: 'predicted' },
+        { time_tag: '2026-08-15T00:00:00', kp: 2, observed: 'observed' },
+        { time_tag: '2026-08-16T00:00:00', kp: 3, observed: 'estimated' },
+        { time_tag: '2026-08-17T00:00:00', kp: 4, observed: 'predicted' },
+        { time_tag: '2026-08-18T00:00:00', kp: 5, observed: 'predicted' },
       ])
     );
     const { getKpForecast } = await import('./noaaApi');
 
     const rows = await getKpForecast();
     expect(rows).toEqual([
-      { time_tag: 'b', kp_index: 3 },
-      { time_tag: 'c', kp_index: 4 },
-      { time_tag: 'd', kp_index: 5 },
+      { time_tag: '2026-08-16T00:00:00', kp_index: 3 },
+      { time_tag: '2026-08-17T00:00:00', kp_index: 4 },
+      { time_tag: '2026-08-18T00:00:00', kp_index: 5 },
     ]);
   });
+
+  it('uses the secondary GOES satellite when the primary body is truncated', async () => {
+    const sample = { time_tag: '2026-12-08T19:54:00Z', flux: 4.5e-7, energy: '0.1-0.8nm' };
+    mockFetch
+      .mockResolvedValueOnce({ ok: true, text: async () => '[{"time_tag":' })
+      .mockResolvedValueOnce(okJson([sample]));
+    const { getXrayFlux } = await import('./noaaApi');
+
+    await expect(getXrayFlux()).resolves.toEqual([sample]);
+    expect(mockFetch.mock.calls.map(([url]) => url)).toEqual([
+      'https://services.swpc.noaa.gov/json/goes/primary/xrays-1-day.json',
+      'https://services.swpc.noaa.gov/json/goes/secondary/xrays-1-day.json',
+    ]);
+  });
+
+  it('keeps the previous forecast through an outage and refetches within its TTL', async () => {
+    const time_tag = '2026-12-08T21:00:00';
+    mockFetch.mockResolvedValueOnce(okJson([{ time_tag, kp: 4, observed: 'estimated' }]));
+    const { getKpForecast } = await import('./noaaApi');
+    await expect(getKpForecast()).resolves.toEqual([{ time_tag, kp_index: 4 }]);
+    await vi.advanceTimersByTimeAsync(900_001);
+
+    mockFetch.mockRejectedValueOnce(new TypeError('NetworkError when attempting to fetch resource.'));
+    mockFetch.mockResolvedValueOnce({ ok: true, text: async () => '[{"time_tag":' });
+    const degraded = getKpForecast();
+    await vi.advanceTimersByTimeAsync(1500);
+    await expect(degraded).resolves.toEqual([{ time_tag, kp_index: 4 }]);
+
+    mockFetch.mockResolvedValueOnce(okJson([{ time_tag, kp: 0, observed: 'estimated' }]));
+    await expect(getKpForecast()).resolves.toEqual([{ time_tag, kp_index: 0 }]);
+    expect(mockFetch).toHaveBeenCalledTimes(4);
+  });
+
 });
 
 // Samples can lack a speed: null in the feed, or a NaN that fetchJson repaired

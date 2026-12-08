@@ -5,22 +5,19 @@ import { logError } from '../utils/logger';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import PageMeta from '../components/PageMeta';
 import BreadcrumbSchema from '../components/BreadcrumbSchema';
+import CachedDataNotice from '../components/CachedDataNotice';
 import {
   CheckCircle, AlertCircle, BookOpen, Flame, Sparkles, Download,
   Brain, RefreshCcw, Waves, Moon, BatteryLow, Crosshair, HeartPulse,
 } from 'lucide-react';
 import SvgDonut from '../components/charts/SvgDonut';
 import { supabase, getSessionId } from '../lib/supabase';
+import { useCommunityRead } from '../hooks/useCommunityRead';
 import { usePullToRefresh } from '../hooks/usePullToRefresh';
+import { getCommunityMoodStats } from '../services/communityPulse';
 import { getKpIndex, resolveKp } from '../services/noaaApi';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useTheme } from '../contexts/ThemeContext';
-
-interface MoodStats {
-  mood_type: string;
-  count: number;
-  percentage: number;
-}
 
 interface PersonalEntry {
   created_at: string;
@@ -298,7 +295,11 @@ const Mood = () => {
   // submitted entry keeps the null — a fabricated 0 would be filed as a genuine
   // ultra-quiet reading in the mood/Kp correlation.
   const [currentKp, setCurrentKp] = useState<number | null>(null);
-  const [stats, setStats] = useState<MoodStats[]>([]);
+  const {
+    data: stats, error: statsError, fetchedAt: statsFetchedAt,
+    refreshing: statsRefreshing, refresh: fetchStats,
+  } = useCommunityRead(getCommunityMoodStats, 'Error fetching stats:');
+  const moodStats = stats ?? [];
   const [personalEntries, setPersonalEntries] = useState<PersonalEntry[]>([]);
   const [hasSubmittedToday, setHasSubmittedToday] = useState(false);
   const [submittedAt, setSubmittedAt] = useState<Date | null>(null);
@@ -309,7 +310,6 @@ const Mood = () => {
 
   useEffect(() => {
     fetchKp();
-    fetchStats();
     checkPersonalHistory();
   }, []);
 
@@ -365,33 +365,6 @@ const Mood = () => {
       // Non-critical — page still works without history
     } finally {
       setLoading(false);
-    }
-  };
-
-  const fetchStats = async () => {
-    const twentyFourHoursAgo = new Date();
-    twentyFourHoursAgo.setHours(twentyFourHoursAgo.getHours() - 24);
-
-    const { data, error } = await supabase
-      .from('mood_entries')
-      .select('mood_type, created_at')
-      .gte('created_at', twentyFourHoursAgo.toISOString());
-
-    if (error) { logError('Error fetching stats:', error); return; }
-
-    if (data) {
-      const total = data.length;
-      const moodCounts: Record<string, number> = {};
-      data.forEach((entry) => {
-        moodCounts[entry.mood_type] = (moodCounts[entry.mood_type] || 0) + 1;
-      });
-      const statsArray = Object.entries(moodCounts).map(([mood_type, count]) => ({
-        mood_type,
-        count,
-        percentage: total > 0 ? (count / total) * 100 : 0,
-      }));
-      statsArray.sort((a, b) => b.count - a.count);
-      setStats(statsArray);
     }
   };
 
@@ -459,9 +432,9 @@ const Mood = () => {
 
   const getBetterThanPercent = (moodType: string): number => {
     const myScore = MOOD_SCORE[moodType] ?? 3;
-    const total = stats.reduce((acc, s) => acc + s.count, 0);
-    if (total === 0) return 0;
-    const worseThan = stats.filter(s => (MOOD_SCORE[s.mood_type] ?? 3) < myScore).reduce((acc, s) => acc + s.count, 0);
+    const total = moodStats.reduce((acc, s) => acc + s.count, 0);
+    if (total === 0 || statsError) return 0;
+    const worseThan = moodStats.filter(s => (MOOD_SCORE[s.mood_type] ?? 3) < myScore).reduce((acc, s) => acc + s.count, 0);
     return Math.round((worseThan / total) * 100);
   };
 
@@ -854,7 +827,7 @@ const Mood = () => {
         </motion.div>
 
         {/* COMMUNITY PULSE */}
-        {stats.length > 0 && (
+        {(moodStats.length > 0 || statsError) && (
           <motion.div
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
@@ -863,47 +836,67 @@ const Mood = () => {
           >
             <div className="flex items-center justify-between mb-4">
               <h2 className={`text-base font-bold ${textPrimary}`}>{t('mood.communityToday')}</h2>
-              <span className={`text-[10px] uppercase tracking-wider ${textMuted}`}>
-                {stats.reduce((a, s) => a + s.count, 0)} {t('mood.votes') || 'votes'}
-              </span>
+              {moodStats.length > 0 && (
+                <span className={`text-[10px] uppercase tracking-wider ${textMuted}`}>
+                  {moodStats.reduce((a, s) => a + s.count, 0)} {t('mood.votes') || 'votes'}
+                </span>
+              )}
             </div>
-
-            <div className="flex flex-col sm:flex-row items-center gap-4">
-              <div className="shrink-0">
-                <SvgDonut
-                  size={140}
-                  thickness={26}
-                  ariaLabel="Community mood distribution today"
-                  slices={stats.map((s) => ({
-                    label: t(getMoodInfo(s.mood_type)?.labelKey ?? s.mood_type),
-                    value: s.count,
-                    color: getMoodInfo(s.mood_type)?.color ?? '#888',
-                  }))}
-                />
+            {statsError && (
+              <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                {moodStats.length > 0 && statsFetchedAt !== null ? (
+                  <CachedDataNotice fetchedAt={statsFetchedAt} />
+                ) : (
+                  <p role="status" className={`text-xs ${textMuted}`}>{t('error.loadFailed')}</p>
+                )}
+                <button
+                  type="button"
+                  className={`text-xs underline underline-offset-2 disabled:opacity-50 ${textPrimary}`}
+                  onClick={() => void fetchStats()}
+                  disabled={statsRefreshing}
+                >
+                  {t('error.retry')}
+                </button>
               </div>
-              <div className="flex-1 w-full space-y-2">
-                {stats.map((stat) => {
-                  const moodInfo = getMoodInfo(stat.mood_type);
-                  if (!moodInfo) return null;
-                  return (
-                    <div key={stat.mood_type} className="flex items-center gap-2">
-                      <div className="w-2 h-2 rounded-full shrink-0" style={{ background: moodInfo.color }} />
-                      <span className={`text-xs flex-1 ${textSub}`}>{t(moodInfo.labelKey)}</span>
-                      <div className={`h-1 flex-1 rounded-full overflow-hidden ${isDark ? 'bg-white/8' : 'bg-black/6'}`}>
-                        <motion.div
-                          initial={{ width: 0 }}
-                          animate={{ width: `${stat.percentage}%` }}
-                          transition={{ duration: 0.8, delay: 0.3 }}
-                          className="h-full rounded-full"
-                          style={{ background: moodInfo.color }}
-                        />
+            )}
+            {moodStats.length > 0 && (
+              <div className="flex flex-col sm:flex-row items-center gap-4">
+                <div className="shrink-0">
+                  <SvgDonut
+                    size={140}
+                    thickness={26}
+                    ariaLabel="Community mood distribution today"
+                    slices={moodStats.map((s) => ({
+                      label: t(getMoodInfo(s.mood_type)?.labelKey ?? s.mood_type),
+                      value: s.count,
+                      color: getMoodInfo(s.mood_type)?.color ?? '#888',
+                    }))}
+                  />
+                </div>
+                <div className="flex-1 w-full space-y-2">
+                  {moodStats.map((stat) => {
+                    const moodInfo = getMoodInfo(stat.mood_type);
+                    if (!moodInfo) return null;
+                    return (
+                      <div key={stat.mood_type} className="flex items-center gap-2">
+                        <div className="w-2 h-2 rounded-full shrink-0" style={{ background: moodInfo.color }} />
+                        <span className={`text-xs flex-1 ${textSub}`}>{t(moodInfo.labelKey)}</span>
+                        <div className={`h-1 flex-1 rounded-full overflow-hidden ${isDark ? 'bg-white/8' : 'bg-black/6'}`}>
+                          <motion.div
+                            initial={{ width: 0 }}
+                            animate={{ width: `${stat.percentage}%` }}
+                            transition={{ duration: 0.8, delay: 0.3 }}
+                            className="h-full rounded-full"
+                            style={{ background: moodInfo.color }}
+                          />
+                        </div>
+                        <span className={`text-xs font-semibold w-10 text-right ${textMuted}`}>{stat.percentage.toFixed(0)}%</span>
                       </div>
-                      <span className={`text-xs font-semibold w-10 text-right ${textMuted}`}>{stat.percentage.toFixed(0)}%</span>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
           </motion.div>
         )}
 

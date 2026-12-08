@@ -63,9 +63,12 @@ registerRoute(
 // API caching strategies
 // ───────────────────────────────────────────────────────────────
 
-// NOAA Space Weather APIs — serve from network, fall back to cache up to 5 min old
+// The forecast and X-ray feeds can return truncated JSON with HTTP 200.
+// Let the app handle retries and store validated rows for offline use.
 registerRoute(
-  ({ url }) => /services\.swpc\.noaa\.gov/.test(url.href),
+  ({ url }) => url.hostname === 'services.swpc.noaa.gov' &&
+    url.pathname !== '/products/noaa-planetary-k-index-forecast.json' &&
+    !/^\/json\/goes\/(primary|secondary)\/xrays-1-day\.json$/.test(url.pathname),
   new NetworkFirst({
     cacheName: 'noaa-api',
     networkTimeoutSeconds: 5,

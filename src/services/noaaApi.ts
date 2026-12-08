@@ -46,6 +46,28 @@ const cached = async <T,>(
 
 const nonEmpty = (data: unknown): boolean => Array.isArray(data) && data.length > 0;
 
+const cachedNoaaFeed = <T,>(
+  key: string,
+  ttlMs: number,
+  offlineKey: string,
+  warning: string,
+  load: () => Promise<T[]>,
+): Promise<T[]> =>
+  cached(key, ttlMs, async () => {
+    try {
+      const data = await load();
+      void persistSet(offlineKey, data);
+      return { data, fresh: true };
+    } catch (error) {
+      logWarning(warning, error);
+      const data = await persistGet<T[]>(offlineKey);
+      return { data: data ?? [], fresh: false };
+    }
+  }, result => result.fresh).then(result => result.data);
+
+const isNoaaTimestamp = (value: unknown): value is string =>
+  typeof value === 'string' && Number.isFinite(parseNoaaTime(value).getTime());
+
 const getJson = <T,>(url: string, timeoutMs = 10000, retries = 1): Promise<T> =>
   fetchJson<T>(url, timeoutMs, retries);
 
@@ -160,16 +182,27 @@ export const getKpIndex = (): Promise<KpIndexData[]> =>
     }
   }, nonEmpty);
 
+const getXraySource = async (source: 'primary' | 'secondary'): Promise<XrayData[]> => {
+  const url = `${NOAA_BASE_URL}/json/goes/${source}/xrays-1-day.json`;
+  const raw = await getJson<Array<Partial<XrayData> | null>>(url, 8000, 0);
+  const rows = Array.isArray(raw)
+    ? raw.filter((row): row is XrayData =>
+        row != null && isNoaaTimestamp(row.time_tag) &&
+        typeof row.flux === 'number' && Number.isFinite(row.flux) && row.flux > 0 &&
+        (row.energy === '0.1-0.8nm' || row.energy === '0.05-0.4nm'))
+    : [];
+  if (!rows.some(row => row.energy === '0.1-0.8nm')) {
+    throw new Error(`No usable GOES X-ray data from ${url}`);
+  }
+  return rows;
+};
+
 export const getXrayFlux = (): Promise<XrayData[]> =>
-  cached('xray', TTL_1M, async () => {
+  cachedNoaaFeed('xray', TTL_1M, 'offline_xray', 'Error fetching data in getXrayFlux:', async () => {
     try {
-      const result = await getJson<XrayData[]>(`${NOAA_BASE_URL}/json/goes/primary/xrays-1-day.json`);
-      persistSet('offline_xray', result).catch(() => {});
-      return result;
-    } catch (error) {
-      logWarning('Error fetching data in getXrayFlux:', error);
-      const cached_offline = await persistGet<XrayData[]>('offline_xray');
-      return cached_offline ?? [];
+      return await getXraySource('primary');
+    } catch {
+      return getXraySource('secondary');
     }
   });
 
@@ -329,42 +362,21 @@ export const getAlerts = (): Promise<Alert[]> =>
   });
 
 export const getKpForecast = (): Promise<KpIndexData[]> =>
-  cached('kp-forecast', TTL_FORECAST, async () => {
-    try {
-      // NOAA retired /json/planetary_k_index_forecast.json — this endpoint is the
-      // current one. Shape: { time_tag, kp, observed, noaa_scale }. We only need
-      // the rows where observed === 'predicted' for a true forecast view.
-      const data = await getJson<Array<{ time_tag: string; kp: number; observed: string }>>(
-        `${NOAA_BASE_URL}/products/noaa-planetary-k-index-forecast.json`
-      );
-      // `observed` has THREE states, not two: 'observed' (finalised), 'estimated'
-      // (NOAA's near-real-time value for periods not yet finalised — which is the
-      // rest of *today*), and 'predicted' (from the next 00:00Z on).
-      //
-      // Keeping only 'predicted' threw the whole current day away. Measured on
-      // 2026-08-14 at 09:18Z: 5 estimated rows covering 09:00→21:00Z, dropped, so
-      // the earliest bin the app could see was 15-08 00:00Z. Calendar then had no
-      // bins at all for tonight anywhere east of about UTC+5 — Auckland, Tokyo,
-      // Kathmandu and Honolulu were all told "Kp 0.0" for a night NOAA simply had
-      // not published yet — and everyone else lost the pre-midnight half of their
-      // night. The Americas were least affected, which is why it went unseen.
-      //
-      // It also blinded the storm banner to any storm arriving *today*;
-      // peakOutlook already ignores bins that have begun, so past estimated rows
-      // cost nothing and future ones are exactly what "expected" means.
-      const result = (data ?? [])
-        .filter((row) => row.observed !== 'observed')
-        .map((row) => ({
-          time_tag: row.time_tag,
-          kp_index: row.kp,
-        }));
-      persistSet('offline_kp_forecast', result).catch(() => {});
-      return result;
-    } catch (error) {
-      logWarning('Error fetching data in getKpForecast:', error);
-      const cached_offline = await persistGet<KpIndexData[]>('offline_kp_forecast');
-      return cached_offline ?? [];
-    }
+  cachedNoaaFeed('kp-forecast', TTL_FORECAST, 'offline_kp_forecast', 'Error fetching data in getKpForecast:', async () => {
+    const url = `${NOAA_BASE_URL}/products/noaa-planetary-k-index-forecast.json`;
+    const data = await getJson<Array<{ time_tag?: string; kp?: number; observed?: string } | null>>(url);
+    // NOAA's estimated bins cover the rest of today, before predicted bins
+    // start at midnight UTC. Keep both so the calendar covers tonight.
+    const rows = (Array.isArray(data) ? data : []).flatMap(row => {
+      if (!row || (row.observed !== 'estimated' && row.observed !== 'predicted') ||
+          !isNoaaTimestamp(row.time_tag) || typeof row.kp !== 'number' ||
+          !Number.isFinite(row.kp) || row.kp < 0 || row.kp > 9) {
+        return [];
+      }
+      return [{ time_tag: row.time_tag, kp_index: row.kp }];
+    });
+    if (rows.length === 0) throw new Error(`No usable Kp forecast data from ${url}`);
+    return rows;
   });
 
 export interface AuroraOvationPoint {

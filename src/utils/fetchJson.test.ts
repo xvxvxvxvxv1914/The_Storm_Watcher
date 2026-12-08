@@ -91,6 +91,17 @@ describe('fetchJson', () => {
     expect(mock).toHaveBeenCalledTimes(3);
   });
 
+  it('bypasses the HTTP cache when retrying a truncated response', async () => {
+    const mock = vi.fn((_url: string, init: RequestInit) =>
+      jsonBody(init.cache === 'reload' ? '{"kp":4.33}' : '{"kp":'));
+    vi.stubGlobal('fetch', mock);
+    const promise = fetchJson('https://example.test/forecast', 5000, 1);
+    const assertion = expect(promise).resolves.toEqual({ kp: 4.33 });
+    await vi.advanceTimersByTimeAsync(1500);
+    await assertion;
+    expect(mock).toHaveBeenCalledTimes(2);
+  });
+
   it('returns the parsed payload on success', async () => {
     vi.stubGlobal('fetch', vi.fn(() => jsonBody('{"kp":4.33}')));
     await expect(fetchJson<{ kp: number }>('https://example.test/ok')).resolves.toEqual({ kp: 4.33 });

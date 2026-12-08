@@ -70,8 +70,45 @@ function sunPosAt(dt: number): [number, number] {
   return [longitude - solar.equationOfTime(t) / 4, solar.declination(t)];
 }
 
-export default function ISSGlobe({ globeWidth, auroraData, issLat, issLng, userLat, userLng, theme, active = true }: Props) {
+function GlobeUnavailable() {
   const { t } = useLanguage();
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
+      <Satellite className="w-10 h-10 text-[#f97316]/50" />
+      <p className="text-[#94a3b8] text-sm">{t('aurora.globeUnavailable')}</p>
+    </div>
+  );
+}
+
+export default function ISSGlobe(props: Props) {
+  const [webglAvailable, setWebglAvailable] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    // Three's renderer requires WebGL2. Check before mounting it or loading
+    // textures: unsupported devices should keep the rest of the ISS page usable.
+    let context: WebGL2RenderingContext | null = null;
+    try {
+      context = document.createElement('canvas').getContext('webgl2');
+      setWebglAvailable(Boolean(context));
+    } catch {
+      setWebglAvailable(false);
+    } finally {
+      // The probe owns a temporary GPU context, not the globe's renderer.
+      context?.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+  }, []);
+
+  if (webglAvailable === null) return null;
+  if (!webglAvailable) return <GlobeUnavailable />;
+
+  return (
+    <ErrorBoundary fallback={<GlobeUnavailable />}>
+      <SupportedISSGlobe {...props} />
+    </ErrorBoundary>
+  );
+}
+
+function SupportedISSGlobe({ globeWidth, auroraData, issLat, issLng, userLat, userLng, theme, active = true }: Props) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const globeRef = useRef<any>(null);
   const prevAuroraTextureRef = useRef<THREE.CanvasTexture | null>(null);
@@ -81,11 +118,30 @@ export default function ISSGlobe({ globeWidth, auroraData, issLat, issLng, userL
 
   useEffect(() => {
     const loader = new THREE.TextureLoader();
+    const textures = new Set<THREE.Texture>();
+    let disposed = false;
+    let material: THREE.ShaderMaterial | null = null;
+    const disposeTextures = () => {
+      textures.forEach(texture => texture.dispose());
+      textures.clear();
+    };
+    const loadTexture = async (url: string) => {
+      const texture = await loader.loadAsync(url);
+      // TextureLoader requests cannot be cancelled. A late result still belongs
+      // to this effect, including when its sibling request already failed.
+      if (disposed) {
+        texture.dispose();
+        return null;
+      }
+      textures.add(texture);
+      return texture;
+    };
     Promise.all([
-      loader.loadAsync('https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-day.jpg'),
-      loader.loadAsync('/textures/earth-night.jpg'),
+      loadTexture('/textures/earth-blue-marble.jpg'),
+      loadTexture('/textures/earth-night.jpg'),
     ]).then(([dayTexture, nightTexture]) => {
-      setGlobeMaterial(new THREE.ShaderMaterial({
+      if (disposed || !dayTexture || !nightTexture) return;
+      material = new THREE.ShaderMaterial({
         uniforms: {
           dayTexture: { value: dayTexture },
           nightTexture: { value: nightTexture },
@@ -94,8 +150,20 @@ export default function ISSGlobe({ globeWidth, auroraData, issLat, issLng, userL
         },
         vertexShader: DAY_NIGHT_SHADER.vertexShader,
         fragmentShader: DAY_NIGHT_SHADER.fragmentShader,
-      }));
-    }).catch(err => logError('ISSGlobe texture load failed', err));
+      });
+      setGlobeMaterial(material);
+    }).catch(err => {
+      if (disposed) return;
+      disposed = true;
+      disposeTextures();
+      logError('ISSGlobe texture load failed', err);
+    });
+
+    return () => {
+      disposed = true;
+      material?.dispose();
+      disposeTextures();
+    };
   }, []);
 
   useEffect(() => {
@@ -128,7 +196,8 @@ export default function ISSGlobe({ globeWidth, auroraData, issLat, issLng, userL
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = H;
-    const ctx = canvas.getContext('2d')!;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
     ctx.globalCompositeOperation = 'lighter';
     auroraData.forEach(point => {
       if (point.intensity < 2) return;
@@ -234,12 +303,6 @@ export default function ISSGlobe({ globeWidth, auroraData, issLat, issLng, userL
   }, []);
 
   return (
-    <ErrorBoundary fallback={
-      <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
-        <Satellite className="w-10 h-10 text-[#f97316]/50" />
-        <p className="text-[#94a3b8] text-sm">{t('aurora.globeUnavailable')}</p>
-      </div>
-    }>
       <Globe
         ref={globeRef}
         width={globeWidth}
@@ -282,6 +345,5 @@ export default function ISSGlobe({ globeWidth, auroraData, issLat, issLng, userL
           return wrapper;
         }}
       />
-    </ErrorBoundary>
   );
 }
