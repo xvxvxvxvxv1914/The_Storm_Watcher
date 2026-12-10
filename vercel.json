@@ -80,6 +80,10 @@
   ],
   "rewrites": [
     {
+      "source": "/relay",
+      "destination": "https://o4511450965213184.ingest.de.sentry.io/api/4511450970128464/envelope/"
+    },
+    {
       "source": "/donki/:path*",
       "destination": "https://ccmc.gsfc.nasa.gov/DONKI-API/get/:path*"
     },

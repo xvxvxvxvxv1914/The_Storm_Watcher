@@ -37,9 +37,10 @@ const REMOVED_ROUTES = new Map<string, string>([
 
 export const config = {
   runtime: 'nodejs',
-  // Page routes only — skip API, static assets, the DONKI proxy and any file with
-  // an extension (sitemap.xml, robots.txt, *.js, images, …).
-  matcher: ['/((?!api|assets|donki|.*\\.).*)'],
+  // Page routes only — skip API, static assets, the DONKI proxy, the Sentry
+  // relay (vercel.json; a POST per error report) and any file with an
+  // extension (sitemap.xml, robots.txt, *.js, images, …).
+  matcher: ['/((?!api|assets|donki|relay|.*\\.).*)'],
 };
 
 export default function middleware(request: Request): Response {

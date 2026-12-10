@@ -9,6 +9,7 @@ import './index.css';
 import './styles/material.css';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { loadSentry, disableSentry, captureException } from './utils/sentryLazy';
+import { currentPageState, directEnvelopeUrl, isNoise, isReplayEnvelope } from './utils/sentryFilters';
 import { applyPlatformClass, isNative } from './utils/platform';
 import { installRipple } from './utils/ripple';
 import { languageRedirectPath } from './utils/langUrl';
@@ -93,12 +94,17 @@ if (import.meta.env.PROD && import.meta.env.VITE_SENTRY_DSN) {
   window.addEventListener('unhandledrejection', onEarlyRejection);
 
   const initSentry = () => loadSentry((Sentry) => {
-    Sentry.init({
-      dsn: import.meta.env.VITE_SENTRY_DSN,
+    const dsn: string = import.meta.env.VITE_SENTRY_DSN;
+    const options: Parameters<typeof Sentry.init>[0] = {
+      dsn,
       environment: import.meta.env.MODE,
+      // Errors thrown by a browser extension's own scripts.
+      denyUrls: [/^(chrome|moz|safari(-web)?)-extension:\/\//i],
       // Replay used to be added on 'load' to spare the initial parse; init itself
-      // now runs after 'load', so it can be part of init directly.
-      integrations: [Sentry.replayIntegration({
+      // now runs after 'load', so it can be part of init directly. None in an
+      // automated browser: the monitor described in utils/sentryFilters.ts
+      // recorded a replay with every one of its errors.
+      integrations: currentPageState().automated ? [] : [Sentry.replayIntegration({
         maskAllText: true,
         blockAllMedia: true,
         maskAllInputs: true,
@@ -107,15 +113,12 @@ if (import.meta.env.PROD && import.meta.env.VITE_SENTRY_DSN) {
       replaysSessionSampleRate: 0.05,
       replaysOnErrorSampleRate: 1.0,
       beforeSend(event, hint) {
-        const err = hint?.originalException;
-        // Drop plain network failures — user offline or upstream (NOAA/GFZ) hiccup.
-        // 'Load failed' is Safari's wording, 'Failed to fetch' is Chrome/Edge's.
-        if (
-          err instanceof Error &&
-          (err.name === 'AbortError' || err.message === 'Load failed' || err.message.startsWith('Failed to fetch'))
-        ) {
-          return null;
-        }
+        // Monitors, network failures, missing WebGL, machine translation —
+        // see utils/sentryFilters.ts for each rule and why. logError and
+        // logWarning send a reason that is not an Error (supabase-js's error
+        // object) as extra.err, so that is read too.
+        const page = currentPageState();
+        if (isNoise(hint?.originalException, page) || isNoise(event.extra?.err, page)) return null;
         if (event.user) {
           delete event.user.email;
           delete event.user.username;
@@ -130,7 +133,26 @@ if (import.meta.env.PROD && import.meta.env.VITE_SENTRY_DSN) {
         }
         return event;
       },
-    });
+    };
+    // On the web, reports go to this site's own /relay, which vercel.json
+    // rewrites to Sentry's ingest: content blockers drop requests to
+    // *.sentry.io, and 1–8 reports a day never arrived (client discards,
+    // reason network_error). Session replays keep the direct route on purpose:
+    // a visitor who blocks sentry.io has said no to being recorded. The native
+    // apps have no blockers and no /relay (their origin is the app itself), so
+    // they keep posting directly.
+    if (!isNative()) {
+      options.tunnel = '/relay';
+      options.transport = (transportOptions) => {
+        const relay = Sentry.makeFetchTransport(transportOptions);
+        const direct = Sentry.makeFetchTransport({ ...transportOptions, url: directEnvelopeUrl(dsn) });
+        return {
+          send: (envelope) => (isReplayEnvelope(envelope) ? direct : relay).send(envelope),
+          flush: (timeout) => Promise.all([relay.flush(timeout), direct.flush(timeout)]).then((done) => done.every(Boolean)),
+        };
+      };
+    }
+    Sentry.init(options);
     window.removeEventListener('error', onEarlyError);
     window.removeEventListener('unhandledrejection', onEarlyRejection);
     earlyErrors.forEach((err) => captureException(err, { extra: { earlyError: true } }));
