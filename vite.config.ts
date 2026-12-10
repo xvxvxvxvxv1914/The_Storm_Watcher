@@ -74,6 +74,13 @@ export default defineConfig(({ command }) => ({
           const onDemand = /[\\/]src[\\/](locales|content[\\/](faq|magnetic|pageMeta)|data[\\/]blog[\\/]posts)[\\/]/.test(id);
           return onDemand ? 'assets/ondemand/[name]-[hash].js' : 'assets/[name]-[hash].js';
         },
+        // The self-hosted Inter files (src/index.css) go there too: Apple devices
+        // never use Inter, and everyone else needs one or two of its seven
+        // subsets, so precaching all of them would be ~220 KB mostly wasted.
+        assetFileNames(assetInfo) {
+          const name = assetInfo.names?.[0] ?? '';
+          return name.endsWith('.woff2') ? 'assets/ondemand/[name]-[hash][extname]' : 'assets/[name]-[hash][extname]';
+        },
         manualChunks: {
           'three-vendor':   ['three'],
           'globe-vendor':   ['react-globe.gl', 'three-globe'],

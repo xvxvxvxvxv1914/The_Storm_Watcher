@@ -39,8 +39,9 @@ const navRoute = new NavigationRoute(navigationStrategy, {
 registerRoute(navRoute);
 
 // ───────────────────────────────────────────────────────────────
-// On-demand chunks: the 16 locales, the 16 FAQ/magnetic translations and the
-// ten blog articles (assets/ondemand/, see chunkFileNames in vite.config.ts).
+// On-demand chunks: the 16 locales, the 16 FAQ/magnetic translations, the
+// ten blog articles and the Inter font subsets (assets/ondemand/, see
+// chunkFileNames and assetFileNames in vite.config.ts).
 //
 // These are deliberately NOT precached — they were 1.3 MB of a 2.6 MB install
 // for content a visitor uses one sixteenth of. CacheFirst instead: the first
