@@ -1,3 +1,6 @@
+// First on purpose: modules evaluate in import order, and a browser that blocks
+// storage must get the in-memory stand-in before any module reads it.
+import './utils/storageFallback';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
