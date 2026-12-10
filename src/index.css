@@ -320,20 +320,27 @@ html.light .border-white\/10 {
   border-color: rgba(0, 0, 0, 0.12);
 }
 
+/* Muted-text ladder on the light surface. PageSpeed 2026-12-10 failed the old
+   values: /50 and /40 were #94a3b8 (2.3:1 on #eef2f8 — the data-source card
+   captions on Home) and #64748b (/60, and the hero subtitle via the #94a3b8
+   override below) is 4.2:1 there. Every step now passes AA (4.5:1) on #eef2f8
+   and stays lighter than the step above it:
+   /70 #475569 6.7:1 · /60 #4f5d73 5.9:1 · /50, /40, #94a3b8 → #56657b 5.3:1.
+   /25 stays faint on purpose (dividers, disabled states). */
 html.light .text-white\/70 {
   color: #475569;
 }
 
 html.light .text-white\/60 {
-  color: #64748b;
+  color: #4f5d73;
 }
 
 html.light .text-white\/50 {
-  color: #94a3b8;
+  color: #56657b;
 }
 
 html.light .text-white\/40 {
-  color: #94a3b8;
+  color: #56657b;
 }
 
 html.light .text-white\/25 {
@@ -341,7 +348,18 @@ html.light .text-white\/25 {
 }
 
 html.light .text-\[\#94a3b8\] {
-  color: #64748b;
+  color: #56657b;
+}
+
+/* KpGauge legend (Calm · G1–G2 · G3–G5): the band colours are tuned for the
+   dark surface; as 9px words on #eef2f8 they measured 2.3–3.4:1. The track keeps
+   the bright colours — only the words take the darker shade set per zone. */
+.kp-zone-label {
+  color: var(--kp-zone);
+}
+
+html.light .kp-zone-label {
+  color: var(--kp-zone-light);
 }
 
 /* #94a3b8 would be *lighter* than in dark mode — 2.56:1 on #eef2f8, below AA.

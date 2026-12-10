@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { useLanguage } from '../contexts/LanguageContext';
 
 interface Props {
@@ -10,11 +11,13 @@ interface Props {
 // Aurora-green = calm (the signature colour); colour escalates with storm level.
 // `labelKey` is translated at render; G1–G5 is NOAA notation and reads the same
 // in every language.
-const ZONES: { label?: string; labelKey?: string; from: number; to: number; color: string }[] = [
-  { labelKey: 'niggg.calm.desc', from: 0, to: 4, color: '#10b981' },
-  { label: '', from: 4, to: 5, color: '#eab308' },
-  { label: 'G1–G2', from: 5, to: 7, color: '#f97316' },
-  { label: 'G3–G5', from: 7, to: 9, color: '#ef4444' },
+// `labelLight` is the legend word's colour on the light theme (the band colour
+// itself is under 3.5:1 there; see .kp-zone-label in index.css).
+const ZONES: { label?: string; labelKey?: string; from: number; to: number; color: string; labelLight: string }[] = [
+  { labelKey: 'niggg.calm.desc', from: 0, to: 4, color: '#10b981', labelLight: '#047857' },
+  { label: '', from: 4, to: 5, color: '#eab308', labelLight: '#a16207' },
+  { label: 'G1–G2', from: 5, to: 7, color: '#f97316', labelLight: '#c2410c' },
+  { label: 'G3–G5', from: 7, to: 9, color: '#ef4444', labelLight: '#b91c1c' },
 ];
 
 // Kp value → percentage along the 0–9 track.
@@ -68,8 +71,12 @@ export default function KpGauge({ kp }: Props) {
         {ZONES.map((z) => (
           <span
             key={z.from}
-            className="absolute -translate-x-1/2 whitespace-nowrap"
-            style={{ left: `${pos((z.from + z.to) / 2)}%`, color: z.color }}
+            className="kp-zone-label absolute -translate-x-1/2 whitespace-nowrap"
+            style={{
+              left: `${pos((z.from + z.to) / 2)}%`,
+              '--kp-zone': z.color,
+              '--kp-zone-light': z.labelLight,
+            } as CSSProperties}
           >
             {z.labelKey ? t(z.labelKey) : z.label}
           </span>
