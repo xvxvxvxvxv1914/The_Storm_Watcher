@@ -1,6 +1,8 @@
-# The Storm Watcher ☀️🌌
+# The Storm Watcher — космическо време
 
 Real-time space weather monitoring — Kp index, solar wind, aurora forecast and geomagnetic storm alerts.
+
+**Разговори и история:** [подреден локален архив и обобщение](PROJECT-HISTORY.md).
 
 **Live:** [thestormwatcher.com](https://thestormwatcher.com)
 
