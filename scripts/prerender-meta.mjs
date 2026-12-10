@@ -88,6 +88,38 @@ async function buildFaqJsonLd() {
 
 const faqJsonLd = await buildFaqJsonLd();
 
+/**
+ * Article structured data for a blog post, in the language the variant renders.
+ *
+ * Emitted here, like the FAQ, because the prerendered head is all that crawlers
+ * which never run JavaScript receive (Bing's first pass, AI search crawlers,
+ * link previews). The client-side version that src/pages/BlogPost.tsx used to
+ * add reached only Google's renderer, and pointed `mainEntityOfPage` at the
+ * English URL even on /de/blog/…, where the page is German.
+ */
+function buildArticleJsonLd(post, lang, canonical, inLanguage) {
+  const text = lang === 'en' ? post : post.translations?.[lang];
+  if (!text) return '';
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'Article',
+    headline: text.title,
+    description: text.description,
+    inLanguage,
+    datePublished: post.date,
+    author: { '@type': 'Organization', name: 'The Storm Watcher', url: BASE_URL },
+    publisher: {
+      '@type': 'Organization',
+      name: 'The Storm Watcher',
+      logo: { '@type': 'ImageObject', url: `${BASE_URL}/og-image.png` },
+    },
+    mainEntityOfPage: { '@type': 'WebPage', '@id': canonical },
+    image: `${BASE_URL}/og-image.png`,
+  };
+  const json = JSON.stringify(jsonLd).replace(/</g, '\\u003c');
+  return `  <script type="application/ld+json">${json}</script>`;
+}
+
 // The blog index page has English-only meta (hardcoded in src/pages/Blog.tsx),
 // so its localized variants are treated as duplicates of the English page.
 const EN_ONLY_ROUTES = new Set(['/blog']);
@@ -190,6 +222,14 @@ function buildHtml(routePath, lang, slug) {
   // FAQPage structured data, in the language this variant actually renders.
   if (routePath === '/faq') {
     const block = faqJsonLd[isDuplicateOfEnglish ? 'en' : lang] ?? faqJsonLd.en;
+    if (block) html = html.replace('</head>', `${block}\n</head>`);
+  }
+
+  // Article structured data for blog posts. A variant without its own
+  // translation describes the English article it canonicalizes to.
+  const post = postByUrlSlug.get(blogSlug(routePath) ?? '');
+  if (post) {
+    const block = buildArticleJsonLd(post, isDuplicateOfEnglish ? 'en' : lang, canonical, htmlLang);
     if (block) html = html.replace('</head>', `${block}\n</head>`);
   }
 

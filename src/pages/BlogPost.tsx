@@ -151,17 +151,9 @@ export default function BlogPost() {
       >
         <meta property="og:type" content="article" />
         <meta property="article:published_time" content={post.date} />
-        <script type="application/ld+json">{JSON.stringify({
-          "@context": "https://schema.org",
-          "@type": "Article",
-          "headline": post.title,
-          "description": post.description,
-          "datePublished": post.date,
-          "author": { "@type": "Organization", "name": "The Storm Watcher", "url": "https://www.thestormwatcher.com" },
-          "publisher": { "@type": "Organization", "name": "The Storm Watcher", "logo": { "@type": "ImageObject", "url": "https://www.thestormwatcher.com/og-image.png" } },
-          "mainEntityOfPage": { "@type": "WebPage", "@id": `https://www.thestormwatcher.com/blog/${post.slug}` },
-          "image": "https://www.thestormwatcher.com/og-image.png"
-        })}</script>
+        {/* Article JSON-LD is in the prerendered head (scripts/prerender-meta.mjs),
+            where crawlers that never run JavaScript see it too. Helmet leaves
+            static tags alone, so a copy here would only declare it twice. */}
       </PageMeta>
       <BreadcrumbSchema crumbs={[{ name: 'Home', path: '/' }, { name: 'Blog', path: '/blog' }, { name: post.title, path: `/blog/${post.slug}` }]} />
 
