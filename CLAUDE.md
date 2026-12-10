@@ -893,6 +893,40 @@ MCP-то връща 404 за pageviews.
 като „Accept"; непознат адрес връща 200 + началната страница (noindex идва чак от JS);
 `sitemap.xml` слага днешна дата като `lastmod` на всичко при всеки деплой.
 
+### Втора партида 2026-12-10 (шрифт, Article JSON-LD, Sentry, GSC)
+
+- **Inter се сервира от сайта**, не от Google Fonts (`@fontsource-variable/inter`,
+  `@font-face` в `src/index.css`): Google вижда IP адреса на всеки посетител
+  (LG München I, 3 O 17493/20). Седемте subset-а отиват в `assets/ondemand/`
+  (`assetFileNames` във `vite.config.ts`), за да не влизат в precache: Apple
+  устройствата изобщо не ползват Inter, другите теглят един-два subset-а.
+  CSP: `font-src 'self'`, `style-src` без Google.
+- **Article JSON-LD е в prerender-а** (`buildArticleJsonLd` в `scripts/prerender-meta.mjs`),
+  на езика на превода или на английски, където canonical сочи към английския.
+  `BlogPost.tsx` вече не го слага: Helmet не маха статичните тагове и щеше да е два пъти.
+- **Sentry филтри** — `src/utils/sentryFilters.ts` (+ тестове): автоматизиран браузър
+  (`navigator.webdriver`); мрежов отказ на трите браузъра, включително обектите на
+  supabase-js, които `logError`/`logWarning` пращат като `extra.err` (1J, 69 събития);
+  липсващ WebGL; `removeChild`/`insertBefore` само при машинен превод. Автоматизиран
+  браузър не получава и replay (мониторът от Дания записваше по един на всяка грешка).
+- **Отчетите от уеба минават през `/relay`**, първото пренаписване във `vercel.json`,
+  към ingest адреса на Sentry. Блокерите режат `*.sentry.io`: 1–8 отчета на ден не
+  стигаха (client discards `network_error`). Не е под `/api/` заради лимита в Cloudflare
+  (5 заявки/10 s), а `middleware.ts` го прескача. Replay-ите нарочно отиват направо
+  (който блокира sentry.io, не иска да бъде записван), затова `connect-src` пази
+  ingest хоста. Нативните приложения пращат направо. **Адресът е твърдо записан:**
+  нов DSN или проект в Sentry = смени и `/relay` във `vercel.json`. След деплой провери,
+  че пристигат нови събития и че discards `network_error` намаляват.
+- **Sentry групи:** 2F/2E/2D затворени в `80ed05d`; 2P/2N (мониторът) и 2W (Firefox
+  NetworkError) — „resolved in next release". 2P/2N всъщност спряха още с `024c9d4`
+  (пробата за WebGL в ISSGlobe): последно събитие 2026-12-08 18:30 UTC.
+- **GSC** (видян, когато собственикът го отвори в Chrome; данни 08.09–07.12): 558 клика,
+  24.8K импресии, CTR 2.2 %, средна позиция 13.9, мобилни 405 от кликовете.
+  293-те „Blocked (403)" са стари (обходени 09.07–15.08, преди поправката в Cloudflare
+  от 16.08) и днес отговарят 200/301; „Validate fix" чака решение на собственика.
+  77 „Crawled – currently not indexed" (и английските статии за сиянието и МКС);
+  soft 404 на `/de/gallery`, защото тялото на HTML-а е празно и всичко идва от JS.
+
 ### Състояние в края на 2026-08-28
 
 `main` = `6935e63`, `staging` = `e58d346`, дърветата идентични, работното дърво
